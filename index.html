@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🔗 URL 단축기 (전 세계 공유형 자동저장)</title>
+    
+    <script>
+        // 성현님이 방금 개설하신 구글 파이어베이스 서버 주소 연결 완료!
+        const FIREBASE_URL = "https://urlshortbb-default-rtdb.firebaseio.com";
+
+        // 주소창의 #hash 값을 감지하여 구글 서버에서 진짜 주소를 조회한 뒤 리다이렉트하는 핵심 로직
+        function tryRedirect() {
+            const hashKey = window.location.hash.substring(1); 
+            if (hashKey) {
+                // 구글 실시간 데이터베이스 보관소에서 해당 3자리 키를 원격 조회합니다.
+                fetch(`${FIREBASE_URL}/links/${hashKey}.json`)
+                .then(res => res.json())
+                .then(longUrl => {
+                    if (longUrl) {
+                        // 데이터가 존재하면 친구 휴대폰에서도 즉시 목적지 사이트로 초고속 이동!
+                        window.location.replace(longUrl);
+                    }
+                })
+                .catch(err => console.error("서버 통신 오류:", err));
+            }
+        }
+
+        // 화면 <body>가 그려지기 전에 주소를 먼저 가로채서 화면 깜빡임 차단
+        tryRedirect();
+        window.addEventListener('hashchange', tryRedirect);
+    </script>
+
+    <style>
+        /* 성현님의 기존 세련된 디자인 스타일 가이드 적용 */
+        body { font-family: -apple-system, sans-serif; background: #f5f7fa; padding: 20px; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; }
+        .card { background: white; padding: 25px; border-radius: 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.05); width: 100%; max-width: 400px; text-align: center; box-sizing: border-box; }
+        h2 { margin: 0 0 10px 0; color: #111; font-size: 22px; }
+        p { color: #666; font-size: 14px; margin-bottom: 20px; }
+        input { width: 100%; padding: 14px; margin-bottom: 12px; border: 1px solid #e2e8f0; border-radius: 8px; box-sizing: border-box; font-size: 15px; outline: none; }
+        input:focus { border-color: #4f46e5; }
+        button { width: 100%; padding: 14px; background: #4f46e5; color: white; border: none; border-radius: 8px; font-size: 16px; cursor: pointer; font-weight: bold; transition: background 0.2s; }
+        button:hover { background: #4338ca; }
+        .result { margin-top: 20px; padding: 15px; background: #eef2ff; border-radius: 8px; display: none; text-align: left; }
+        .short-url { font-weight: bold; color: #4f46e5; font-size: 16px; word-break: break-all; margin: 8px 0; display: block; text-align: center; }
+        
+        .btn-group { display: flex; gap: 8px; margin-top: 10px; }
+        .btn-group button, .btn-group a { flex: 1; text-align: center; text-decoration: none; display: inline-block; padding: 12px; font-size: 14px; font-weight: bold; border-radius: 8px; border: none; cursor: pointer; }
+        .btn-copy { background: #10b981; color: white; }
+        .btn-copy:hover { background: #059669; }
+        .btn-go { background: #3b82f6; color: white; }
+        .btn-go:hover { background: #2563eb; }
+    </style>
+</head>
+<body>
+
+<!-- [메인 UI 화면] -->
+<div class="card">
+    <h2>🔗 URL 단축기</h2>
+    <p>원하는 3자리 키워드로 링크를 줄여보세요.</p>
+    <input type="url" id="longUrl" placeholder="https://... (이동할 긴 주소)" required>
+    <input type="text" id="customKey" placeholder="abc (원하는 3자리 글자)" maxlength="3" minlength="3" required>
+    <button onclick="makeShortLink()">단축 링크 생성</button>
+
+    <div class="result" id="resultBox">
+        <span style="font-size:13px; color:#4338ca; font-weight:bold;">생성된 단축 주소:</span>
+        <span class="short-url" id="shortUrlText"></span>
+        
+        <div class="btn-group">
+            <button onclick="copyLink()" class="btn-copy">주소 복사</button>
+            <a id="goToLink" href="#" class="btn-go">링크 이동</a>
+        </div>
+    </div>
+</div>
+
+<script>
+// 메인 화면에서 사용자가 단축 버튼을 눌렀을 때 작동하는 핵심 서버 제어 함수
+function makeShortLink() {
+    const longUrl = document.getElementById('longUrl').value;
+    const customKey = document.getElementById('customKey').value.trim();
+
+    if (!longUrl || customKey.length !== 3) {
+        alert("긴 주소를 정확히 넣고, 단축 키를 3자리로 입력해주세요!");
+        return;
+    }
+
+    // 1단계: 구글 서버에 이미 이 3자리 키가 선점되어 있는지 실시간 중복 검사 실행
+    fetch(`${FIREBASE_URL}/links/${customKey}.json`)
+    .then(res => res.json())
+    .then(exists => {
+        if (exists !== null) {
+            alert(`❌ '${customKey}'는 이미 사용 중인 단축 키입니다!\n다른 3자리 글자를 입력해 주세요.`);
+            document.getElementById('customKey').focus();
+            document.getElementById('resultBox').style.display = 'none';
+            return;
+        }
+
+        // 2단계: 중복이 없다면 원격 구글 실시간 데이터베이스 보관소에 안전하게 영구 저장(PUT)
+        fetch(`${FIREBASE_URL}/links/${customKey}.json`, {
+            method: 'PUT',
+            body: JSON.stringify(longUrl)
+        })
+        .then(() => {
+            // 주소 출력창 도메인 깔끔하게 정돈
+            const baseUrl = window.location.href.split('#');
+            const generatedUrl = `${baseUrl}#${customKey}`;
+
+            document.getElementById('shortUrlText').innerText = generatedUrl;
+            document.getElementById('goToLink').href = generatedUrl;
+            document.getElementById('resultBox').style.display = 'block';
+            
+            alert(`🎉 '${customKey}' 주소가 서버에 실시간 자동 등록되었습니다!\n이제 누구에게나 공유할 수 있습니다.`);
+        });
+    })
+    .catch(err => {
+        alert("서버 저장 실패! 파이어베이스 보안 규칙을 '테스트 모드'로 설정했는지 확인해 주세요.");
+        console.error(err);
+    });
+}
+
+// 주소 복사 기능 기능
+function copyLink() {
+    const text = document.getElementById('shortUrlText').innerText;
+    navigator.clipboard.writeText(text).then(() => {
+        alert("단축 링크가 복사되었습니다!");
+    });
+}
+</script>
+
+</body>
+</html>
